@@ -48,6 +48,10 @@ func normalizeCodexImageGenerationExplicitToolPolicy(value string) string {
 	}
 }
 
+func shouldStripCodexImageGenerationTools(isCodexCLI, imageGenerationAllowed bool, policy string) bool {
+	return isCodexCLI && (!imageGenerationAllowed || policy == codexImageGenerationExplicitToolPolicyStrip)
+}
+
 func platformBoolOverride(values map[string]any, key string, platform string) *bool {
 	if values == nil {
 		return nil
