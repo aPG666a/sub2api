@@ -37,11 +37,6 @@ func TestNormalizeOpenAIResponsesRejectedFieldRetryBodyRejectsAmbiguousErrors(t 
 		responseBody []byte
 	}{
 		{
-			name:         "namespace belongs to message",
-			body:         []byte(`{"input":[{"type":"message","namespace":"keep"}]}`),
-			responseBody: []byte(`{"error":{"code":"unknown_parameter","message":"Unknown parameter: 'input[0].namespace'.","param":"input[0].namespace"}}`),
-		},
-		{
 			name:         "max output tokens only mentioned",
 			body:         []byte(`{"max_output_tokens":4096}`),
 			responseBody: []byte(`{"error":{"code":"invalid_request_error","message":"max_output_tokens must be positive","param":"max_output_tokens"}}`),
@@ -66,6 +61,18 @@ func TestNormalizeOpenAIResponsesRejectedFieldRetryBodyRejectsAmbiguousErrors(t 
 			require.Nil(t, retryBody)
 		})
 	}
+}
+
+func TestNormalizeOpenAIResponsesRejectedFieldRetryBodyRemovesNamespaceFromAnyRejectedInputItem(t *testing.T) {
+	body := []byte(`{"input":[{"type":"message","namespace":"remove","content":"text"}]}`)
+	responseBody := []byte(`{"error":{"code":"unknown_parameter","message":"Unknown parameter: 'input[0].namespace'.","param":"input[0].namespace"}}`)
+
+	retryBody, _, changed, err := normalizeOpenAIResponsesRejectedFieldRetryBody(http.StatusBadRequest, body, responseBody)
+
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.False(t, gjson.GetBytes(retryBody, "input.0.namespace").Exists())
+	require.Equal(t, "text", gjson.GetBytes(retryBody, "input.0.content").String())
 }
 
 func TestNormalizeOpenAIResponsesRejectedFieldRetryBodyFindsNamespacePathInMessage(t *testing.T) {

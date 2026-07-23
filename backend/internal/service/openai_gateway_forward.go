@@ -218,14 +218,21 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		s.isCodexImageGenerationBridgeEnabled(ctx, account, apiKey)
 	var imageIntent bool
 	canonicalImageIntent := resolveOpenAIImageIntentHint(c, reqModel, canonicalImageIntentBody, IsImageGenerationIntent)
-	if isCodexCLI && codexImageGenerationExplicitToolPolicy == codexImageGenerationExplicitToolPolicyStrip {
+	stripCodexImageGenerationTools := shouldStripCodexImageGenerationTools(
+		isCodexCLI, imageGenerationAllowed, codexImageGenerationExplicitToolPolicy,
+	)
+	if stripCodexImageGenerationTools {
 		decoded, decodeErr := ensureReqBody()
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
 		if stripOpenAIImageGenerationTools(decoded) {
 			markDecodedModified()
-			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Stripped /responses image_generation tool for Codex client by account policy")
+			reason := "account policy"
+			if !imageGenerationAllowed {
+				reason = "group capability"
+			}
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Stripped passive /responses image_generation tool for Codex client by %s", reason)
 		}
 		imageIntent = IsImageGenerationIntentMap(openAIResponsesEndpoint, reqModel, decoded)
 	} else {

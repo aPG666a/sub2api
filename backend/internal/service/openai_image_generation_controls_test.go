@@ -80,6 +80,62 @@ func TestOpenAIGatewayServiceForward_DisabledGroupAllowsTextOnlyResponses(t *tes
 	require.NotNil(t, upstream.lastReq)
 }
 
+func TestOpenAIGatewayServiceForward_DisabledGroupStripsPassiveCodexImageTool(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"id":"resp_text","model":"gpt-5.6-sol","usage":{"input_tokens":3,"output_tokens":2}}`)),
+		},
+	}
+	svc := newOpenAIImageGenerationControlTestService(upstream)
+	c, recorder := newOpenAIImageGenerationControlTestContext(false, "codex_exec/0.145.0")
+	account := newOpenAIImageGenerationControlTestAccount()
+	body := []byte(`{
+		"model":"gpt-5.6-sol",
+		"input":"write code",
+		"stream":false,
+		"tools":[
+			{"type":"function","name":"shell","parameters":{"type":"object"}},
+			{"type":"image_generation","model":"gpt-image-2"}
+		],
+		"tool_choice":"auto"
+	}`)
+
+	result, err := svc.Forward(context.Background(), c, account, body)
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.NotNil(t, upstream.lastReq)
+	require.False(t, gjson.GetBytes(upstream.lastBody, `tools.#(type=="image_generation")`).Exists())
+	require.True(t, gjson.GetBytes(upstream.lastBody, `tools.#(type=="function")`).Exists())
+	require.Equal(t, "auto", gjson.GetBytes(upstream.lastBody, "tool_choice").String())
+}
+
+func TestShouldStripCodexImageGenerationTools(t *testing.T) {
+	tests := []struct {
+		name         string
+		isCodexCLI   bool
+		allowImages  bool
+		policy       string
+		wantStripped bool
+	}{
+		{name: "disabled group Codex", isCodexCLI: true, wantStripped: true},
+		{name: "disabled group non-Codex", wantStripped: false},
+		{name: "enabled group Codex default", isCodexCLI: true, allowImages: true, policy: codexImageGenerationExplicitToolPolicyAllow, wantStripped: false},
+		{name: "enabled group Codex strip policy", isCodexCLI: true, allowImages: true, policy: codexImageGenerationExplicitToolPolicyStrip, wantStripped: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.wantStripped, shouldStripCodexImageGenerationTools(tt.isCodexCLI, tt.allowImages, tt.policy))
+		})
+	}
+}
+
 func TestOpenAIGatewayServiceForward_CodexImageInjectionRespectsGroupCapability(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
